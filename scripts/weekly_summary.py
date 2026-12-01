@@ -132,8 +132,20 @@ REPO_PREFIX_PROJECT = [('unicity-aos/codewall', 'Codewall')]
 # semanticd is the backend both SIF and Codewall run on. Its changes are sorted one by one in
 # §7; whatever is not specifically Codewall counts as SIF, shared engine work included.
 SPLIT_REPO = 'unicitynetwork/semanticd'
-# This repo's own bot pushes index.html to main every weekday; it is tooling, not a project.
-IGNORED_REPOS = {'unicitynetwork/briefing'}
+# Not products, so never news for these readers. This repo's own bot pushes index.html to main
+# every weekday; the rest are the company's public web presence. The marketing site had been
+# crowding out the thing the section claims to cover: in 23-29 Nov 2026 four of Unicity Network's
+# seven merged PRs and sixteen of its direct commits were the website, and both of the section's
+# highlights were a blog and a staging environment, while the protocol's own week was a CLI
+# changelog, a spec tag and a punctuation fix. Sorting it into a project of its own was the other
+# option and was rejected: a website is not a product the readers use.
+# A prefix, not a list - the site has been rebuilt under a new name five times since Mar 2026, and
+# `website-blog` appeared three weeks after `website-new`. Matching the prefix or the prefix plus
+# `-` keeps `webwallet`, which is a product, out of it. The two sites not named `website*` are
+# listed by hand.
+IGNORED_REPOS = {'unicitynetwork/briefing',
+                 'unicitynetwork/unicity-labs-web', 'unicitynetwork/foundation-website'}
+IGNORED_PREFIXES = ('unicitynetwork/website',)
 
 def project_of(repo):
     if repo in REPO_PROJECT:
@@ -144,7 +156,8 @@ def project_of(repo):
     return ORG_PROJECT.get(repo.split('/')[0], 'Unicity Network')
 
 def ignored(repo):
-    return repo in IGNORED_REPOS or repo.endswith('/.github')
+    return (repo in IGNORED_REPOS or repo.endswith('/.github')
+            or any(repo == x or repo.startswith(x + '-') for x in IGNORED_PREFIXES))
 
 # ── 3. GitHub helpers ─────────────────────────────────────────────────────────────────────────
 # Failure handling follows discord_summary.py: a source that cannot be read is recorded in

@@ -136,6 +136,19 @@ and Codewall. So:
   `codewall-website` fell to the `unicity-aos` default, and Codewall's first public release was
   written up under both AOS and Codewall. Hence the prefix rule, which matches the prefix itself or
   the prefix plus `-` (so a future `codewallet` would not be swept in).
+- **The company's web presence is excluded, not sorted.** `IGNORED_REPOS` and `IGNORED_PREFIXES`
+  drop a repo before anything reads it — PR search, direct pushes and the release scan all run
+  through `ignored()`. The marketing site lives in `unicitynetwork`, so it landed in Unicity
+  Network by org default and steadily took the section over: in 23–29 Nov 2026 four of that
+  project's seven PRs and sixteen of its direct commits were the website, and both highlights
+  were a blog and a staging environment, while the protocol's own week was a CLI changelog, a
+  spec tag and a punctuation fix. Giving it its own project was considered and rejected by the
+  repo owner — a website is not a product these readers use, so it is not news. It is matched by
+  prefix because the site has been rebuilt under a new name five times since Mar 2026
+  (`website`, `website-next`, `website-protocol`, `website-new`) and `website-blog` appeared
+  three weeks after `website-new`; `webwallet` is a product and the prefix rule deliberately
+  does not reach it. `unicity-aos/codewall-website` is **not** excluded: it is a product's own
+  site and reports inside that product's section, where it crowds out nothing.
 - **`semanticd` is sorted per change.** A `(codewall)`/`(sif)` conventional-commit scope decides
   outright; otherwise one schema-enforced call sorts it from title, body and changed paths. Titles and
   board links were checked and neither is reliable on its own. Anything not specifically Codewall is
