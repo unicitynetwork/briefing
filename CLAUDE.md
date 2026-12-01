@@ -135,7 +135,14 @@ and Codewall. So:
   Codewall was listed repo by repo; in the week of 21 Sep 2026 the new `codewall-capsules` and
   `codewall-website` fell to the `unicity-aos` default, and Codewall's first public release was
   written up under both AOS and Codewall. Hence the prefix rule, which matches the prefix itself or
-  the prefix plus `-` (so a future `codewallet` would not be swept in).
+  the prefix plus `-` (so a future `codewallet` would not be swept in). It happened a second time
+  in the other direction: `semanticd-models`, created 18 Oct 2026 to hold SIF's training scripts,
+  matched nothing, fell to the `unicitynetwork` default, and in the week of 9–15 Nov 2026 its four
+  commits were read into Unicity Network — where the model rightly ignored them as off-topic — while
+  SIF printed "Nothing new this week". A miss does not announce itself in either direction, so a
+  project whose repos share its name gets a prefix rule, not a list. `semanticd` itself keeps its
+  exact entry and `SPLIT_REPO` still matches that one name, so a sibling never enters the per-change
+  Codewall/SIF split: the siblings are SIF's outright, as `ml-training` already was.
 - **The company's web presence is excluded, not sorted.** `IGNORED_REPOS` and `IGNORED_PREFIXES`
   drop a repo before anything reads it — PR search, direct pushes and the release scan all run
   through `ignored()`. The marketing site lives in `unicitynetwork`, so it landed in Unicity

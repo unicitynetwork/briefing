@@ -128,7 +128,15 @@ REPO_PROJECT = {
 # one silently fell to its org's default: in the week of 21 Sep 2026, codewall-capsules and
 # codewall-website were reported under AOS, so Codewall's first public release appeared in both
 # sections. Match the prefix instead, so the next one is right the day it is created.
-REPO_PREFIX_PROJECT = [('unicity-aos/codewall', 'Codewall')]
+REPO_PREFIX_PROJECT = [('unicity-aos/codewall', 'Codewall'),
+                       # semanticd-models was created on 18 Oct 2026 to hold SIF's training
+                       # scripts and matched nothing here, so in the week of 9-15 Nov 2026 its
+                       # work was read into Unicity Network - where the model rightly ignored it
+                       # as off-topic - while SIF printed "Nothing new this week". Siblings of
+                       # the shared engine are SIF's, as ml-training already is; only semanticd
+                       # itself is sorted change by change, and SPLIT_REPO below matches that one
+                       # name exactly, so no sibling is drawn into the split.
+                       ('unicitynetwork/semanticd', 'SIF')]
 # semanticd is the backend both SIF and Codewall run on. Its changes are sorted one by one in
 # §7; whatever is not specifically Codewall counts as SIF, shared engine work included.
 SPLIT_REPO = 'unicitynetwork/semanticd'
