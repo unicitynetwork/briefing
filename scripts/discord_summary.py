@@ -1,4 +1,4 @@
-import urllib.request, urllib.parse, json, os, re
+import urllib.request, urllib.parse, json, os, re, sys
 from datetime import datetime, timedelta, timezone
 
 GH_TOKEN        = os.environ['GH_TOKEN'].strip()
@@ -8,10 +8,24 @@ ANTHROPIC_KEY   = os.environ['ANTHROPIC_API_KEY'].strip()
 print(f'Webhook URL length: {len(DISCORD_WEBHOOK)}')
 print(f'Anthropic key length: {len(ANTHROPIC_KEY)} (first 8 chars: {ANTHROPIC_KEY[:8]})')
 
-now       = datetime.now(timezone.utc)
-yesterday = now - timedelta(days=1)
-date_str  = yesterday.strftime('%Y-%m-%d')
-date_disp = yesterday.strftime('%A, %-d %B %Y')
+# The day to report on, as a UTC calendar date. Default is the day before the run,
+# which is right only when the run happens when it was meant to. A run that lands on
+# the other side of a UTC midnight reports a different day and says nothing about it:
+# on 2 Dec 2026 GitHub's scheduler held this workflow 21.6h, the 3 Dec slot was then
+# dropped, and 2 Dec's merged PRs were never posted to Discord - the runs either side
+# were green. SUMMARY_DATE names the day instead, so a missed day can be posted after
+# the fact and a retry cannot quietly change which day it covers.
+explicit  = (os.environ.get('SUMMARY_DATE') or '').strip()
+if explicit:
+    try:
+        day = datetime.strptime(explicit, '%Y-%m-%d').replace(tzinfo=timezone.utc)
+    except ValueError:
+        sys.exit(f'SUMMARY_DATE must be YYYY-MM-DD, got {explicit!r}')
+else:
+    day = datetime.now(timezone.utc) - timedelta(days=1)
+date_str  = day.strftime('%Y-%m-%d')
+date_disp = day.strftime('%A, %-d %B %Y')
+print(f'Reporting on {date_str}' + (' (SUMMARY_DATE)' if explicit else ' (yesterday)'))
 
 def discord_post(payload_dict):
     data = json.dumps(payload_dict).encode()
@@ -253,7 +267,8 @@ if warn_line:
     summary_desc += f'\n\n{warn_line}'
 
 embeds = [{
-    'title': cap('What was shipped yesterday', 256),
+    'title': cap('What was shipped yesterday' if not explicit
+                 else f'What was shipped on {date_disp}', 256),
     'description': cap(summary_desc, 4096),
     'color': 15158332 if failed_sources else 1941621   # red if degraded, else teal
 }]

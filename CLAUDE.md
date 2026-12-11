@@ -62,11 +62,46 @@ run. `git pull` before touching anything.
 
 | | `generate_briefing.py` (1176 lines) | `discord_summary.py` (266 lines) |
 |---|---|---|
-| Schedule | `17 2 * * 1-5` — weekdays only | `47 1 * * *` — every day |
-| Window | Yesterday; **Mon looks back 3 days** (Fri–Sun) | Always exactly yesterday |
+| Schedule | GitHub cron `17 2 * * 1-5` — weekdays only | crontab on the dev box, 10:00 Europe/Berlin — every day |
+| Window | Yesterday; **Mon looks back 3 days** (Fri–Sun) | Yesterday, or `SUMMARY_DATE` |
 | Data | Merged PRs + open PRs + 3 ProjectV2 boards + `involves:` sweep | Merged PRs only |
 | Claude | 4 calls, `claude-sonnet-5` (cross-fallback to haiku) | 1 call, `claude-haiku-4-5`, no fallback |
 | Output | Full HTML page pushed to `main` | Discord embeds via webhook |
+
+#### The Discord summary is not on GitHub's cron, on purpose
+
+GitHub's `schedule` trigger is best effort and will not hold a time anyone reads off a clock. This
+workflow's 01:47 UTC event ran ~1h late through August 2026, then drifted: ~5h in September, ~7h in
+November, 15h21m on 11 Dec — so a summary meant for 03:47 EET was arriving after 18:00 local. The run
+is *created* that late (`createdAt == startedAt`), so it is the event being held, not a job waiting for
+a runner; the job itself takes 16 seconds. Both workflows slid together, keeping their 30-minute cron
+gap, and GitHub's status page was green throughout.
+
+Lateness is the lesser half. Once the delay passes 24h GitHub drops a slot, and because the window was
+"yesterday" computed at run time, the dropped slot took a day of activity with it: 30 Nov and 1 Dec 2026
+were posted, **2 Dec never was**, 3 Dec went out at 02:32 on the 4th, and every run either side was
+green. The same hole ate 1 Dec on the briefing page — there is no `auto-report` commit for 2 Dec.
+
+So the trigger lives outside GitHub: `scripts/trigger_daily_summary.sh`, in this machine's crontab at
+`0 10 * * *` (Europe/Berlin, so it tracks DST and stays 10:00 to the reader). `workflow_dispatch` starts
+within seconds, which is what makes the trigger's clock the summary's clock. Consequences to keep in
+mind:
+
+- **The schedule now depends on this machine.** Cron does not catch up a missed run, so a day the box is
+  off is a day with no summary — a visible gap rather than the silent wrong-day post GitHub produced.
+  Fill it with `scripts/trigger_daily_summary.sh 2026-12-02`, which names the day instead of inferring
+  it. Restoring the `schedule:` trigger as a backstop would double-post every day GitHub eventually
+  woke up, since nothing records that a day has already been sent.
+- **`SUMMARY_DATE` is why a retry is safe, and the trigger always sends it.** With the window inferred
+  from run time, a job re-run from the Actions UI after UTC midnight reports a different day. The
+  trigger therefore computes yesterday itself and passes it on every dispatch, so the day is fixed when
+  the trigger fires, not when the job happens to run. The script's own "yesterday" fallback is now only
+  for a hand-run `python3 scripts/discord_summary.py`.
+- **Cron discards output**, so `~/.local/state/briefing-trigger.log` is the only evidence the trigger
+  fired. A missing line there and a missing Discord post mean the box, not the workflow.
+- `generate_briefing.py` is still on GitHub's cron and still drifting the same way — the page has been
+  regenerating around 16:45 UTC instead of 02:17. Moving it needs a chosen local time, not just a
+  copy of this setup.
 
 They duplicate the org list, member handles, area labels and color values. **A change to the tracked orgs
 or team roster must be applied to both files** — and to `weekly_summary.py`'s `ORGS`/`ORG_PROJECT`, which

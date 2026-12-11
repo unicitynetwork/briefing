@@ -1,9 +1,22 @@
 name: Daily summary to Discord
 
+# There is deliberately no `schedule:` trigger. GitHub's scheduler is best-effort and
+# stopped being dependable here: the 01:47 UTC event drifted from ~1h late in August
+# 2026 to 15h21m on 11 Dec, and when the delay crosses 24h GitHub drops a slot. That
+# is not merely late - the dropped slot takes a day of activity with it. 30 Nov and
+# 1 Dec 2026 were posted, 2 Dec never was, and 3 Dec went out at 02:32 on the 4th,
+# with every run green either side of the hole.
+#
+# The trigger now comes from outside: scripts/trigger_daily_summary.sh on a timer
+# (10:00 Europe/Berlin), which dispatches this workflow and starts it within seconds.
+# A dispatch can name the day, so a missed one can still be posted - see `date` below.
 on:
-  schedule:
-    - cron: '47 1 * * *'  # 03:47 EET (UTC+2) every day including weekends
   workflow_dispatch:
+    inputs:
+      date:
+        description: 'Day to report on as YYYY-MM-DD (UTC). Blank means yesterday.'
+        required: false
+        default: ''
 
 permissions:
   contents: read   # only checks out the script; posts outward to Discord
@@ -18,4 +31,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_PAT }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SUMMARY_DATE: ${{ github.event.inputs.date }}
         run: python3 scripts/discord_summary.py
