@@ -85,7 +85,26 @@ AREAS = [
     ('astrid',        ['unicity-aos'],  'Astrid'),
     ('sphere',        ['unicity-sphere'],  'Sphere'),
     ('unicitynetwork',['unicitynetwork'],  'Unicity Network'),
+    ('labs',          ['unicity-labs'],    'Unicity Labs'),
 ]
+
+# This webhook reaches ~45,000 community members, and the "Also merged" backstop posts a repo name,
+# PR number, link, title and author handle verbatim for every repo a theme did not mention - which the
+# prompt deliberately encourages, so the quiet repos are the ones posted raw.
+#
+# unicity-labs is the company's enterprise home: SIF and Codewall are moving in, and so is Concierge,
+# whose work is publishable except where it names a client, a client-specific integration or the
+# handling of a client's data. A raw PR title cannot be checked for that, and the repo names carry it
+# on their own - crossmint-capsule names an integration partner and is public. So labs is the one area
+# that publishes by allow-list: the products whose updates are meant to be public, matched by the
+# prefix each one names its repos after. A deny-list would have the failure the other way round, with
+# a new client's repo reaching the channel on the day it is created because nobody had listed it yet.
+# Every other org is one product's home, so an allow-list there would only be a second place to
+# forget; this one is a holding company and needs the inversion.
+PUBLIC_LABS_PREFIXES = ('sif', 'semanticd', 'codewall')
+
+def labs_public(repo):
+    return any(repo == x or repo.startswith(x + '-') for x in PUBLIC_LABS_PREFIXES)
 
 area_prs     = {}   # area_key -> list of PRs
 all_prs      = []
@@ -99,6 +118,12 @@ for area_key, orgs, _ in AREAS:
         if prs is None:
             failed_sources.append(org)
             continue
+        if org == 'unicity-labs':
+            kept = [p for p in prs if labs_public(p['repository_url'].split('/')[-1])]
+            held = len(prs) - len(kept)
+            if held:
+                print(f'  {org}: {held} of {len(prs)} PRs held back (not an allow-listed product)')
+            prs = kept
         area_prs[area_key].extend(prs)
         all_prs.extend(prs)
         for pr in prs:
@@ -179,7 +204,9 @@ PRs are grouped by project area below:
 
 Write a summary with one section per project area that had activity.
 Each section has:
-- "area": the project area name exactly as shown (Astrid, Sphere, or Unicity Network)
+- "area": the project area name exactly as shown (Astrid, Sphere, Unicity Network, or
+  Unicity Labs). The renderer looks themes up by this exact label, so an area named any
+  other way gets no themes and is published as a bare list of PR titles instead.
 - "pr_count": number of PRs in that area
 - "themes": array of 1-6 themes, each with:
   - "title": short punchy title, max 8 words, plain text
@@ -255,11 +282,12 @@ def cap(s, n):
 rel_str = f' | {", ".join(releases)}' if releases else ''
 header  = f'{total} PRs merged{rel_str} | {len(contributors)} contributor{"s" if len(contributors)!=1 else ""}'
 
-# Area colors: astrid=purple, sphere=teal, unicitynetwork=blue
+# Area colors: astrid=purple, sphere=teal, unicitynetwork=blue, labs=amber
 AREA_COLORS = {
     'Astrid':           8353757,   # purple  0x7F77DD
     'Sphere':           1941621,   # teal    0x1D9E75
     'Unicity Network':  3639005,   # blue    0x378ADD
+    'Unicity Labs':    14249728,   # amber   0xD97C00
 }
 
 summary_desc = f'{date_disp}\n\n{header}'

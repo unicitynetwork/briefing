@@ -103,13 +103,26 @@ PROJECTS = [
 ]
 PROJECT_DESC = dict(PROJECTS)
 
-ORGS        = ['unicitynetwork', 'unicity-sphere', 'unicity-aos', 'unicity-concierge']
+ORGS        = ['unicitynetwork', 'unicity-sphere', 'unicity-aos', 'unicity-labs']
 EXTRA_REPOS = ['ristik/ndsmt-experiments']   # personal repo the README lists as tracked
+# unicity-concierge was renamed unicity-labs in Dec 2026 and is now the company's home for every
+# enterprise project, so its default is a fallback rather than a mapping - see `unmapped` below.
+# Concierge is deliberately the one it falls back to: that project's section is the one held to the
+# client-confidentiality rule, so an enterprise repo nobody has mapped yet gets the careful treatment
+# rather than the loose one. The old login resolves nowhere - REST 404s and GraphQL returns NOT_FOUND
+# - and `org:unicity-concierge` fails search with a 422, which gh_search reports as an unreadable
+# source, so a stale name here fails the run rather than under-reporting it.
+# The old login is kept as an alias for `--load-data`: a snapshot saved before the rename still holds
+# `unicity-concierge/...` names, and without it those repos match nothing, fall to the hard fallback and
+# are replayed as Unicity Network - the wrong section, and the one without the confidentiality clause.
+# Nothing live can produce the old name, so the alias costs nothing. It can go once no snapshot predates
+# Dec 2026.
 ORG_PROJECT = {'unicitynetwork': 'Unicity Network', 'unicity-sphere': 'Sphere',
-               'unicity-aos': 'AOS', 'unicity-concierge': 'Concierge', 'ristik': 'Unicity Network'}
+               'unicity-aos': 'AOS', 'unicity-labs': 'Concierge', 'ristik': 'Unicity Network',
+               'unicity-concierge': 'Concierge'}
+ENTERPRISE_ORGS = ('unicity-labs/', 'unicity-concierge/')
 REPO_PROJECT = {
     'unicitynetwork/semanticd':            'SIF',   # default only; changes are sorted one by one in §7
-    'unicitynetwork/sif-docs':             'SIF',
     'unicitynetwork/astrid-capsule-sif':   'SIF',
     'unicitynetwork/srouter':              'SIF',   # model router; SIF gateway is its first consumer
     'unicitynetwork/router-spike':         'SIF',
@@ -128,18 +141,28 @@ REPO_PROJECT = {
 # one silently fell to its org's default: in the week of 21 Sep 2026, codewall-capsules and
 # codewall-website were reported under AOS, so Codewall's first public release appeared in both
 # sections. Match the prefix instead, so the next one is right the day it is created.
+# SIF and Codewall are moving into unicity-labs a few repos at a time - sif-docs and sif-skill were
+# already there on 14 Dec 2026 while semanticd and codewall were not. Both the old and the new names
+# are listed: a repo cannot be in two orgs at once, so the pair is never ambiguous, the move needs no
+# commit on the day it happens, and nothing falls to an org default in the window where half a product
+# has moved. Leave both in place until every repo has landed.
 REPO_PREFIX_PROJECT = [('unicity-aos/codewall', 'Codewall'),
+                       ('unicity-labs/codewall', 'Codewall'),
+                       ('unicitynetwork/sif', 'SIF'),
+                       ('unicity-labs/sif', 'SIF'),
+                       ('unicity-labs/semanticd', 'SIF'),
+                       ('unicity-labs/concierge', 'Concierge'),
                        # semanticd-models was created on 18 Oct 2026 to hold SIF's training
                        # scripts and matched nothing here, so in the week of 9-15 Nov 2026 its
                        # work was read into Unicity Network - where the model rightly ignored it
                        # as off-topic - while SIF printed "Nothing new this week". Siblings of
                        # the shared engine are SIF's, as ml-training already is; only semanticd
-                       # itself is sorted change by change, and SPLIT_REPO below matches that one
-                       # name exactly, so no sibling is drawn into the split.
+                       # itself is sorted change by change, and SPLIT_REPOS below matches those
+                       # names exactly, so no sibling is drawn into the split.
                        ('unicitynetwork/semanticd', 'SIF')]
 # semanticd is the backend both SIF and Codewall run on. Its changes are sorted one by one in
 # §7; whatever is not specifically Codewall counts as SIF, shared engine work included.
-SPLIT_REPO = 'unicitynetwork/semanticd'
+SPLIT_REPOS = ('unicitynetwork/semanticd', 'unicity-labs/semanticd')
 # Not products, so never news for these readers. This repo's own bot pushes index.html to main
 # every weekday; the rest are the company's public web presence. The marketing site had been
 # crowding out the thing the section claims to cover: in 23-29 Nov 2026 four of Unicity Network's
@@ -152,8 +175,54 @@ SPLIT_REPO = 'unicitynetwork/semanticd'
 # `-` keeps `webwallet`, which is a product, out of it. The two sites not named `website*` are
 # listed by hand.
 IGNORED_REPOS = {'unicitynetwork/briefing',
-                 'unicitynetwork/unicity-labs-web', 'unicitynetwork/foundation-website'}
+                 'unicitynetwork/unicity-labs-web', 'unicitynetwork/foundation-website',
+                 'unicity-labs/website'}
 IGNORED_PREFIXES = ('unicitynetwork/website',)
+
+def _mapped(repo):
+    return repo in REPO_PROJECT or any(repo == prefix or repo.startswith(prefix + '-')
+                                      for prefix, _ in REPO_PREFIX_PROJECT)
+
+def confidential(repo):
+    """True for an enterprise repo that no rule names, so its own name may be the disclosure.
+
+    Masking is wider than the mapping alarm below: it covers the pre-rename login too, because a
+    `--load-data` snapshot replays those names into the same public log and banner.
+    """
+    return repo.startswith(ENTERPRISE_ORGS) and not _mapped(repo)
+
+def unmapped(repo):
+    """True for a unicity-labs repo that no rule names, so it is reported on its org default.
+
+    Every other org is one product's home and its default is a mapping. unicity-labs is the whole
+    company's enterprise home, so its default is a guess, and a guess here does not announce itself:
+    codewall-capsules was read into AOS for a week in Sep 2026 and semanticd-models into Unicity
+    Network in Nov 2026, each time because a new repo matched nothing and an org default caught it
+    silently. The third time is cheaper to catch than to notice, so the week says so.
+    """
+    return repo.startswith('unicity-labs/') and not _mapped(repo)
+
+def scrub(text, repo):
+    """`safe()` for text this script did not compose.
+
+    GitHub's error bodies quote the path they failed on - "Could not resolve to a Repository with the
+    name 'unicity-labs/crossmint-capsule'" - so masking the argument and then printing the exception
+    puts the name back. Every diagnostic that prints an exception alongside a repo goes through this.
+    """
+    if not confidential(repo):
+        return text
+    return str(text).replace(repo, safe(repo)).replace(repo.split('/')[1], '<unmapped repo>')
+
+def safe(repo):
+    """A repo name fit for the run log and the report banner.
+
+    Both are public - the repo's Actions logs are world-readable and the banner is copy-pasted into
+    public posts - and an unmapped unicity-labs repo is the one kind whose *name* is the disclosure:
+    `crossmint-capsule` names an integration partner before anyone reads a title. A mapped labs repo
+    is a product whose updates are meant to be public, so it keeps its name and the diagnostics stay
+    useful; only the unmapped ones are masked. Use it for every repo name that leaves this script.
+    """
+    return f'{repo.split("/")[0]}/<unmapped repo>' if confidential(repo) else repo
 
 def project_of(repo):
     if repo in REPO_PROJECT:
@@ -312,8 +381,8 @@ def active_repos():
         try:
             repos.append(gh_get(f'/repos/{full}')[0])
         except Exception as e:
-            problems.append(f'{full}: could not be read, direct pushes not checked')
-            print(f'  {full} failed: {e}')
+            problems.append(f'{safe(full)}: could not be read, direct pushes not checked')
+            print(f'  {safe(full)} failed: {scrub(e, full)}')
     # Archived repos stay in: one archived after the week still had its pushes in it, and PR search
     # and the release scan include archived repos too.
     return [r for r in repos
@@ -374,30 +443,30 @@ def collect_direct(repos):
                                {'ref': f'refs/heads/{branch}', 'time_period': period, 'per_page': 100}),
                            max_pages=50, stop_before=lambda a: ts(a['timestamp']) < week_start)
         except Exception as e:
-            problems.append(f'{repo}: push history could not be read')
-            print(f'  activity failed for {repo}: {e}')
+            problems.append(f'{safe(repo)}: push history could not be read')
+            print(f'  activity failed for {safe(repo)}: {scrub(e, repo)}')
             continue
         if len(feed) >= 50 * 100 and ts(feed[-1]['timestamp']) >= week_start:
-            problems.append(f'{repo}: push history too long to reach this week, direct pushes may be missing')
+            problems.append(f'{safe(repo)}: push history too long to reach this week, direct pushes may be missing')
         # Only the current default branch is read; which branch was default in a past week is not
         # recorded anywhere. If the current one was created after the week, it was not the default
         # then, and pushes to the branch that was are not checked - say so.
         if any(a['activity_type'] == 'branch_creation' and ts(a['timestamp']) >= week_end for a in feed):
-            problems.append(f'{repo}: {branch} became the default branch after this week, so pushes '
+            problems.append(f'{safe(repo)}: {branch} became the default branch after this week, so pushes '
                             'to the branch that was default then are not checked')
         week = [a for a in feed if in_week(a['timestamp'])]
         for a in week:
             if a['activity_type'] == 'branch_creation' or (
                     a['activity_type'] in ('push', 'force_push') and set(a['before']) == {'0'}):
                 if not r.get('created_at') or ts(a['timestamp']) - ts(r['created_at']) > NEW_REPO_GRACE:
-                    print(f'{repo}: {branch} created from existing history, not a first push - not listed')
+                    print(f'{safe(repo)}: {branch} created from existing history, not a first push - not listed')
                     continue
                 try:
                     creations.append(read_creation(repo, branch, a))
-                    print(f'{repo}: {branch} created by a push of {creations[-1]["commits"]} commit(s)')
+                    print(f'{safe(repo)}: {branch} created by a push of {creations[-1]["commits"]} commit(s)')
                 except Exception as e:
-                    problems.append(f'{repo}: the push that created {branch} could not be read')
-                    print(f'  creation read failed for {repo}: {e}')
+                    problems.append(f'{safe(repo)}: the push that created {branch} could not be read')
+                    print(f'  creation read failed for {safe(repo)}: {scrub(e, repo)}')
         pushes = [a for a in week if a['activity_type'] in ('push', 'force_push') and set(a['before']) != {'0'}]
         found, rewrite = [], None
         for a in pushes:
@@ -406,10 +475,10 @@ def collect_direct(repos):
                 cmp = gh_get(f'/repos/{repo}/compare/{a["before"]}...{a["after"]}')[0]
                 raw = cmp['commits']
                 if cmp.get('total_commits', 0) > len(raw):
-                    problems.append(f'{repo}: a push of {cmp["total_commits"]} commits, only '
+                    problems.append(f'{safe(repo)}: a push of {cmp["total_commits"]} commits, only '
                                     f'{len(raw)} are listed')
             except Exception as e:
-                print(f'  compare failed for {repo} {a["before"][:7]}..{a["after"][:7]}: {e}')
+                print(f'  compare failed for {safe(repo)} {a["before"][:7]}..{a["after"][:7]}: {scrub(e, repo)}')
                 # A force push can leave `before` with no ancestor in common with `after`, and then
                 # there is no diff between the two heads to list at all. The branch was not read
                 # badly, it was REPLACED - the same thing `branch_creation` does to a new repo, so
@@ -426,20 +495,20 @@ def collect_direct(repos):
                 if a['activity_type'] == 'force_push' and no_common_ancestor(e):
                     try:
                         rewrite = read_creation(repo, branch, a, 'rewritten')
-                        print(f'{repo}: {branch} rewritten by a force push of '
+                        print(f'{safe(repo)}: {branch} rewritten by a force push of '
                               f'{rewrite["commits"]} commit(s); earlier pushes superseded')
                         break
                     except Exception as e:
-                        print(f'  rewritten history read failed for {repo} {a["after"][:7]}: {e}')
+                        print(f'  rewritten history read failed for {safe(repo)} {a["after"][:7]}: {scrub(e, repo)}')
                 # Any other compare failure is a source we could not read. List the new head and say
                 # the rest of the push is missing, rather than letting the report look complete.
                 try:
                     raw = [gh_get(f'/repos/{repo}/commits/{a["after"]}')[0]]
-                    problems.append(f'{repo}: a push at {a["timestamp"]} could only be read up to '
+                    problems.append(f'{safe(repo)}: a push at {a["timestamp"]} could only be read up to '
                                     'its newest commit, earlier commits in it are not listed')
                 except Exception as e:
-                    problems.append(f'{repo}: a push at {a["timestamp"]} could not be read')
-                    print(f'  commit {a["after"][:7]} failed: {e}')
+                    problems.append(f'{safe(repo)}: a push at {a["timestamp"]} could not be read')
+                    print(f'  commit {a["after"][:7]} failed: {scrub(e, repo)}')
                     continue
             for c in raw:
                 if c['sha'] in {f['sha'] for f in found}:
@@ -459,13 +528,13 @@ def collect_direct(repos):
                 merged = in_merged_pr(repo, branch, [c['sha'] for c in found])
             except Exception as e:
                 # Keep them all as direct pushes, but say they may include merged-PR work.
-                problems.append(f'{repo}: could not check whether pushed commits belong to pull '
+                problems.append(f'{safe(repo)}: could not check whether pushed commits belong to pull '
                                 'requests, so some listed as pushed without one may have been reviewed')
-                print(f'  PR association check failed for {repo}: {e}')
+                print(f'  PR association check failed for {safe(repo)}: {scrub(e, repo)}')
                 merged = set()
             found = [c for c in found if c['sha'] not in merged]
         if found:
-            print(f'{repo}: {len(found)} commit(s) pushed straight to {branch}')
+            print(f'{safe(repo)}: {len(found)} commit(s) pushed straight to {branch}')
         commits.extend(found)
         if rewrite:
             # The branch may have been CREATED earlier the same week and then replaced, which is how
@@ -475,7 +544,7 @@ def collect_direct(repos):
             first = next((c for c in creations if c['repo'] == repo and c['branch'] == branch), None)
             if first:
                 first['commits'], first['latest'] = rewrite['commits'], rewrite['latest']
-                print(f'{repo}: {branch} was created this week too; reporting it once, as created')
+                print(f'{safe(repo)}: {branch} was created this week too; reporting it once, as created')
             else:
                 creations.append(rewrite)
     return commits, creations
@@ -526,8 +595,8 @@ def collect_releases():
             owner, name = full.split('/')
             scan(full, gh_graphql(REPO_RELEASES_Q, {'o': owner, 'n': name, 'cursor': None})['repository']['releases'])
         except Exception as e:
-            problems.append(f'{full}: releases could not be read')
-            print(f'  releases failed for {full}: {e}')
+            problems.append(f'{safe(full)}: releases could not be read')
+            print(f'  releases failed for {safe(full)}: {scrub(e, full)}')
     # Notes only for the few releases kept; fetching them in the scan would pull every changelog.
     # They are context for the model, so a failure here is logged but the release is still reported.
     for r in out:
@@ -535,17 +604,17 @@ def collect_releases():
             r['notes'] = clean_text(gh_get(f'/repos/{r["repo"]}/releases/tags/'
                                            + urllib.parse.quote(r['tag'], safe=''))[0].get('body'), 500)
         except Exception as e:
-            print(f'  release notes failed for {r["repo"]} {r["tag"]}: {e}')
+            print(f'  release notes failed for {safe(r["repo"])} {r["tag"]}: {scrub(e, r["repo"])}')
     return out
 
 def split_evidence(prs):
     """Changed-file evidence for each semanticd PR, for the SIF/Codewall sort in §7."""
     for p in prs:
-        if p['repo'] != SPLIT_REPO:
+        if p['repo'] not in SPLIT_REPOS:
             continue
         try:
             files = [f['filename'] for f in gh_list(
-                f'/repos/{SPLIT_REPO}/pulls/{p["number"]}/files?per_page=100', max_pages=3)]
+                f'/repos/{p["repo"]}/pulls/{p["number"]}/files?per_page=100', max_pages=3)]
         except Exception as e:
             print(f'  files failed for semanticd #{p["number"]}: {e}')
             continue
@@ -700,7 +769,7 @@ Return every id exactly as written, with a reason of at most 12 words.
         else:
             print(f'  semanticd {item_id(it)} -> SIF (not returned by the model)')
 
-split_semanticd([it for it in prs + direct if it['repo'] == SPLIT_REPO])
+split_semanticd([it for it in prs + direct if it['repo'] in SPLIT_REPOS])
 
 # Not every repo publishes a GitHub Release: sphere-sdk tags versions from a CI-pushed
 # "chore: release v0.17.3" commit and nothing else. Same title rule as the daily scripts. Runs after
@@ -730,11 +799,31 @@ for r in releases:
 for c in created:
     buckets[project_of(c['repo'])]['created'].append(c)
 
+# Counted, never named. The banner this feeds is copy-pasted into public posts and the run log is
+# world-readable, and an unmapped enterprise repo is exactly the kind whose name is the disclosure -
+# `crossmint-capsule` names an integration partner in the repo name alone. The count is enough to act
+# on; CLAUDE.md records the one-liner that lists which ones, run against the API rather than printed.
+unmapped_count = len({it['repo'] for it in prs + direct + releases + created if unmapped(it['repo'])})
+if unmapped_count:
+    problems.append(f'{unmapped_count} repositor{"y is" if unmapped_count == 1 else "ies are"} not '
+                    f'mapped to a project, so the work is reported under '
+                    f'{ORG_PROJECT["unicity-labs"]}')
+
 def short(repo):
     return repo.split('/')[1]
 
 def plural(n, word):
     return f'{n} {word}{"" if n == 1 else "s"}'
+
+# Concierge's work is publishable; its clients are not. The repo owner's rule is that an update is
+# fine unless it names a client, a client-specific integration, or the handling of a client's data -
+# and this section is written from a record that names them plainly, so the restriction has to reach
+# the prompt. Note what this is: for prose there is no structural gate, because the prose is the
+# model's. The raw-title surfaces are gated in code instead - the public page withholds this project's
+# board titles, and the Discord area publishes by allow-list - so this is the one place where the
+# guarantee is only as good as the instruction. Keep the section short rather than clever: it is
+# allowed to say less.
+CONFIDENTIAL_PROJECTS = {'Concierge'}
 
 def section_prompt(name, b):
     lines = [f'- Release of {short(r["repo"])} {r["tag"]}'
@@ -750,6 +839,14 @@ def section_prompt(name, b):
               + '; newest: ' + '; '.join(f'"{l["title"]}"' for l in c['latest'][:3])
               for c in b['created']]
     record = '\n'.join(lines)
+    confidential = '''
+
+Nothing in this section may identify a client. This product's own updates are published, but its
+customers are not: never name a client, customer or partner organisation, never describe an
+integration with a named third party, and never describe how a particular client's data is held,
+moved or handled - not in passing, and not even where the record below names them plainly. Write
+what the product can now do, for anyone who uses it. If an item cannot be described without
+identifying a client, leave it out; a short section is the right answer.''' if name in CONFIDENTIAL_PROJECTS else ''
     return f"""You are writing one section of the weekly update on the Unicity project. The readers are
 not engineers: leadership, partners, investors and community members. They want to know what is new
 and what changed in a big way this week, in plain language they could repeat to someone else.
@@ -787,7 +884,7 @@ How to write:
   endpoint names, no version numbers, PR numbers, usernames or commit hashes. If a technical idea
   is essential, explain it in everyday terms.
 - Say only what the record supports. Do not invent motives, customers, dates or impact.
-- Do not count PRs, commits or contributors."""
+- Do not count PRs, commits or contributors.{confidential}"""
 
 # An overview that stops mid-sentence comes back as a perfectly successful call - `end_turn`, valid
 # JSON against the schema - so neither the stop_reason check nor the schema can see it; only the text

@@ -105,7 +105,7 @@ mind:
 
 They duplicate the org list, member handles, area labels and color values. **A change to the tracked orgs
 or team roster must be applied to both files** — and to `weekly_summary.py`'s `ORGS`/`ORG_PROJECT`, which
-additionally tracks `unicity-concierge`.
+additionally tracks `unicity-labs`.
 
 ### `generate_briefing.py` flow
 
@@ -117,7 +117,7 @@ Numbered sections in the file map 1:1 to the pipeline; keep the numbering when a
 3–4. **Merged PRs** per org, then **open PRs older than 7 days**.
 4c. **Release tracking** — ProjectV2 #1 of `unicitynetwork`, filtered to the `Release` field value.
 5. **Board fetch** — paginated ProjectV2 #1 for each of the three orgs, plus SIF (`unicitynetwork` #4)
-   and Concierge (`unicity-concierge` #1). Items whose status is in `DONE_STATUSES` are dropped.
+   and Concierge (`unicity-labs` #1). Items whose status is in `DONE_STATUSES` are dropped.
 6. **Board issues / blocked items** — cross-checks: merged PR still sitting in an in-dev column, items
    with `No Status`, open PRs tracked on no board.
 7. **`involves:` sweep** — the signature feature. For every member × org × {pr, issue} it runs
@@ -176,8 +176,40 @@ and Codewall. So:
   commits were read into Unicity Network — where the model rightly ignored them as off-topic — while
   SIF printed "Nothing new this week". A miss does not announce itself in either direction, so a
   project whose repos share its name gets a prefix rule, not a list. `semanticd` itself keeps its
-  exact entry and `SPLIT_REPO` still matches that one name, so a sibling never enters the per-change
+  exact entry and `SPLIT_REPOS` still matches only those names, so a sibling never enters the per-change
   Codewall/SIF split: the siblings are SIF's outright, as `ml-training` already was.
+- **`unicity-concierge` was renamed `unicity-labs`** in Dec 2026 and is now the company's home for every
+  enterprise project; SIF and Codewall are moving in, `sif-docs` and `sif-skill` already had by 14 Dec
+  while `semanticd` and `codewall` had not. The old login resolves nowhere — REST 404s, GraphQL returns
+  `NOT_FOUND`, and `org:unicity-concierge` fails search with a **422**, which `gh_search` reports as an
+  unreadable source, so a stale name fails the weekly run rather than under-reporting it. The daily page
+  degraded more quietly: the board fetch caught the GraphQL error, the column rendered empty, and §12's
+  gate does not trip on one empty board, so the page published without 187 items and stayed green.
+  **Both the old and the new repo names are mapped** for the duration of the move — a repo cannot be in
+  two orgs at once, so the pair is never ambiguous, the move needs no commit on the day it happens, and
+  nothing falls to an org default while half a product has moved. `SPLIT_REPOS` is a pair for the same
+  reason. Leave both in place until every repo has landed.
+- **An unmapped repo in `unicity-labs` says so** (`unmapped()`, reported through `problems`). Every other
+  org is one product's home and its default is a mapping; labs is the whole company's and its default is
+  a guess. The guess is Concierge on purpose: that is the project held to the client-confidentiality
+  rule, so an enterprise repo nobody has mapped yet gets the careful treatment rather than the loose one.
+  Both prior misfilings — `codewall-capsules` into AOS, `semanticd-models` into Unicity Network — were an
+  org default catching a new repo in silence, so the third one is caught by the report instead. It exits
+  1 and the run goes red; the artifact still uploads (`if: !cancelled()`), so the week's report is not
+  lost to a mapping gap. **It reports a count, never the names.** The banner it feeds is copy-pasted into
+  public posts and the run log is world-readable, and an unmapped enterprise repo is exactly the kind
+  whose name is itself the disclosure — `crossmint-capsule` names an integration partner in the repo name
+  alone. To see which ones, ask the API rather than the report:
+
+```bash
+gh api 'orgs/unicity-labs/repos?per_page=100' --jq '.[].full_name' | python3 -c "
+import sys
+src = open('scripts/weekly_summary.py').read()
+sl  = src[src.index('ORGS        = ['):src.index('\ndef ', src.index('def ignored(repo):'))]
+ns  = {}; exec(compile(sl, 's', 'exec'), ns)
+print(*[r for r in sys.stdin.read().split() if ns['unmapped'](r) and not ns['ignored'](r)], sep='\n')
+"
+```
 - **The company's web presence is excluded, not sorted.** `IGNORED_REPOS` and `IGNORED_PREFIXES`
   drop a repo before anything reads it — PR search, direct pushes and the release scan all run
   through `ignored()`. The marketing site lives in `unicitynetwork`, so it landed in Unicity
@@ -252,6 +284,67 @@ and Codewall. So:
 The model choice (Sonnet 5) was measured against Haiku 4.5 and Opus 5 on real data; the numbers are in
 the comment above `SONNET` in the script. Re-measure before changing it.
 
+### What reaches the public, and what does not
+
+Three outputs, three audiences, all of them public:
+
+| Surface | Reach |
+|---|---|
+| Discord webhook | ~45,000 community members |
+| Pages site | Anyone, crawlable, no login |
+| Actions run logs | Anyone, no login, because the repo is public |
+| Weekly report | A secret gist, but its text is copy-pasted into public posts |
+
+The repo owner's rule: **SIF, Codewall and Concierge updates are all publishable, except where Concierge
+work names a client, a client-specific integration, or the handling of a client's data.** It is not a
+blanket restriction on private repos or on enterprise products — the products' own updates are meant to
+be public, and the weekly report has been published weekly since September.
+
+What that rules out is the places the pipeline emits raw GitHub text rather than a written update:
+
+- **`discord_summary.py`'s "Also merged" backstop** posts repo name, PR number, link, title and author
+  handle verbatim for every repo a theme did not mention — and the prompt *prefers* omission, so the
+  quiet repos are the ones posted raw. This is why `unicity-labs` is the one area with an allow-list
+  (`PUBLIC_LABS_PREFIXES`): a deny-list would put a new client's repo in front of 45,000 people on the
+  day it was created. Adding an area means three edits, not one — `AREAS`, the prompt's list of
+  permitted area names, and `AREA_COLORS` — because the renderer looks themes up by the exact label.
+  Miss the prompt and the new area gets no themes at all and publishes as a bare list of PR titles,
+  which is the one output this gate exists to prevent. Every other org is a single product's home, so an allow-list there would only be
+  a second place to forget; labs is a holding company and needs the inversion.
+- **`generate_briefing.py`'s standup card** is nothing but board item titles and assignees — 187
+  Concierge items on 11 Dec 2026. There is nothing in a raw title to read the client exception off, and
+  the repo names carry it on their own (`crossmint-capsule` is public and names a partner). So the
+  Concierge column publishes its counts and its board link with `'titles': False` and withholds the
+  items; `render_col` defaults to publishing titles, so no other column changes.
+
+Two gates are structural and one is not:
+
+- **Code gates the raw-title surfaces.** The page withholds Concierge board titles; the Discord labs
+  area publishes by allow-list. Neither depends on the model.
+- **Only the prompt gates the prose.** `CONFIDENTIAL_PROJECTS` adds a clause to Concierge's
+  `section_prompt` forbidding client, customer and partner names, named third-party integrations, and
+  any description of how a client's data is held or handled — written from a record that names them
+  plainly. The weekly report is model-written by design, so there is no code-side equivalent here, and
+  the guarantee is only as good as the instruction. If that is not enough, the next step is to hold
+  Concierge out of the weekly rather than to add a filter the model can walk around.
+- **Repo names are masked where they leak.** `safe()` replaces an enterprise repo that no rule names
+  with `<org>/<unmapped repo>` in every `problems` entry and every run-log print — both are public, and
+  that is the one class of repo whose name is itself the disclosure. `scrub(text, repo)` does the same
+  to exception text, because GitHub quotes the path it failed on (`Could not resolve to a Repository
+  with the name 'unicity-labs/crossmint-capsule'`), so masking the argument and then printing `{e}`
+  puts the name straight back. Mapped repos keep their names, since their products are publishable, so
+  the diagnostics stay useful. **Any new diagnostic that prints a repo name or an exception beside one
+  must go through `safe()` / `scrub()`.** Two predicates, deliberately different in width:
+  `unmapped()` is `unicity-labs` only and drives the report's mapping banner; `confidential()` also
+  covers the pre-rename login and drives the masking, since `--load-data` replays those names into the
+  same public log.
+
+Two things deliberately left alone, both the owner's call: the SIF and Codewall board columns still
+publish *open* issue titles, which is a list of unfixed weaknesses rather than an update
+(`semanticd #558 prompt_injection model misses attacks after ~1000 chars`, In Progress); and the twelve
+weekly reports already published describe Codewall and SIF defects in "we fixed X" form, which reads as
+"X was true until this week" for two security products.
+
 ### The model writes prose, never facts (`discord_summary.py`)
 
 Areas, PR counts and repo coverage in the Discord embeds come from `AREAS` and the search
@@ -322,7 +415,8 @@ model-generated text and PR titles — must go through it.
 
 There is no config file. These constants are edited in place:
 
-- `ORGS` / `ORG_LABELS` — `unicity-aos` (labeled **Astrid**), `unicity-sphere`, `unicitynetwork`.
+- `ORGS` / `ORG_LABELS` — `unicity-aos` (labeled **Astrid**), `unicity-sphere`, `unicitynetwork`,
+  and `unicity-labs` in `discord_summary.py`'s `AREAS` (labeled **Unicity Labs**).
   Note the README says `unicity-astrid`; the code has always used `unicity-aos`.
 - `MEMBERS` (13 handles) and `MEMBER_NAMES` (display names, only some filled in).
 - Project board numbers and `BOARD_URLS` / `ORG_CFG` board links inside `render_standup_card`.

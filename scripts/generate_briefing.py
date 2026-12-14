@@ -339,11 +339,15 @@ while True:
 
 print(f'SIF: {len(sif_items)} non-Done items')
 
-# ── 5c. Concierge project board (project #1 in unicity-concierge) ─────────────────────────────
+# ── 5c. Concierge project board (project #1 in unicity-labs) ─────────────────────────────
 concierge_items = []
 concierge_cursor = None
 while True:
-    result = gh_graphql(BOARD_Q, {'org': 'unicity-concierge', 'num': 1, 'cursor': concierge_cursor})
+    # unicity-concierge was renamed unicity-labs in Dec 2026. GraphQL returns NOT_FOUND for the old
+    # login, which this loop catches and degrades to an empty board - the publish gate in §12 does not
+    # trip on one empty board, so the page went out without the column and stayed green. Board #1 in
+    # the new org is still the Concierge board.
+    result = gh_graphql(BOARD_Q, {'org': 'unicity-labs', 'num': 1, 'cursor': concierge_cursor})
     try:
         pd = result['data']['organization']['projectV2']['items']
         if not concierge_items: print(f'  Concierge board: {pd["totalCount"]} items')
@@ -742,7 +746,15 @@ def render_standup_card():
             'dot':   '#0891B2',
             'bg':    '#E0F7FA',
             'text':  '#0E4F5E',
-            'board': 'https://github.com/orgs/unicity-concierge/projects/1/views/1',
+            'board': 'https://github.com/orgs/unicity-labs/projects/1/views/1',
+            # This page is public. Concierge's work is publishable except where it names a client,
+            # a client-specific integration or the handling of a client's data - and a board column
+            # is raw item titles and assignees, 187 of them on 11 Dec 2026, so there is nothing to
+            # read the exception off. Titles cannot be filtered for a client nobody has listed yet,
+            # and the repo names alone carry integrations (crossmint-capsule is public). So this
+            # column publishes its counts and its board link and withholds the items; everything
+            # else on the page is a product update, which is publishable as it stands.
+            'titles': False,
         },
     }
 
@@ -777,12 +789,19 @@ def render_standup_card():
   </div>
 </a>'''
 
+    def withheld(n):
+        """A column that keeps its counts and withholds its items."""
+        word = 'item' if n == 1 else 'items'
+        return ('<div style="font-size:12px;color:#8a8a8a;padding:5px 0;font-style:italic">'
+                f'{n} {word} \u00b7 titles not published</div>')
+
     def render_col(key, item_list):
         cfg      = ORG_CFG[key]
         dev      = [i for i in item_list if i['status'].lower() in STANDUP_DEV_L]
         test     = [i for i in item_list if i['status'].lower() in STANDUP_TEST_L]
         is_sif   = key == '_sif'
         is_con   = key == '_concierge'
+        titles   = cfg.get('titles', True)
         dev_kind  = 'sif_dev' if is_sif else ('con_dev' if is_con else 'dev')
         test_kind = 'sif_test' if is_sif else ('con_test' if is_con else 'test')
 
@@ -794,14 +813,18 @@ def render_standup_card():
 </div>'''
 
         out += f'<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:#378ADD;margin-bottom:6px">\U0001f527\u00a0In Progress\u00a0({len(dev)})</div>'
-        if dev:
+        if dev and not titles:
+            out += withheld(len(dev))
+        elif dev:
             for item in dev:
                 out += standup_item(item, dev_kind)
         else:
             out += '<div style="font-size:12px;color:#bbb;padding:5px 0;font-style:italic">\u2713 Nothing in progress</div>'
 
         out += f'<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:#D97706;margin:10px 0 6px">\U0001f9ea\u00a0In Test\u00a0({len(test)})</div>'
-        if test:
+        if test and not titles:
+            out += withheld(len(test))
+        elif test:
             for item in test[:4]:
                 out += standup_item(item, test_kind)
             if len(test) > 4:
